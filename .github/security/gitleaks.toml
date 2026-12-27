@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "bb-credentials"
+description = "BB machine or enrollment credential"
+regex = '''\b(?:bbd[eh]_[a-zA-Z0-9_-]{18,}|dc1\.[0-9a-f]{32}\.[a-zA-Z0-9_-]{32,})'''

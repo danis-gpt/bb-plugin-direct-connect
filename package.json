@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-direct-connect",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "Enroll BB execution machines through a dedicated self-hosted HTTPS and WebSocket gateway.",

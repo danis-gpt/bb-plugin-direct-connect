@@ -1,6 +1,6 @@
 # BB Direct Connect
 
-[Русская инструкция](README.ru.md) · [Release and ZIP](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.1) · [Verification](VERIFICATION.md)
+[Security and signature verification](https://github.com/danis-gpt/bb-plugin-direct-connect/blob/v1.0.2/SECURITY.md) · [Русская инструкция](README.ru.md) · [Release and ZIP](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.2) · [Verification](VERIFICATION.md)
 
 Connect an execution machine to a self-hosted BB server with **Settings → Machines → Add machine → Manual**. The machine opens outbound HTTPS and WebSocket connections to your server. A laptop behind NAT needs no static IP or inbound port. You can keep the BB browser interface behind a client certificate.
 
@@ -24,7 +24,7 @@ BB generates the installer, enrolls the machine and runs the host service. This 
 ```bash
 export BB_SERVER_URL=http://127.0.0.1:38886
 bb --version
-bb plugin install git:https://github.com/danis-gpt/bb-plugin-direct-connect.git@v1.0.1
+bb plugin install git:https://github.com/danis-gpt/bb-plugin-direct-connect.git@v1.0.2
 ```
 
 If you installed **Direct Connect** from BB Community, verify the source is `danis-gpt/bb-plugin-direct-connect` and skip the install command. A fresh installation leaves the gateway off. Set the port first, then the bare HTTPS origin.
@@ -34,16 +34,16 @@ bb plugin config direct-connect set port 38901
 bb plugin config direct-connect set publicUrl https://machines.example.org
 ```
 
-The plugin listens only on `127.0.0.1`. To use the proxy template and validation scripts below, download and unpack the [tagged source](https://github.com/danis-gpt/bb-plugin-direct-connect/archive/refs/tags/v1.0.1.zip) and work from its root. Skip `scripts/setup.mjs` for a Git or catalog install.
+The plugin listens only on `127.0.0.1`. To use the proxy template and validation scripts below, download and unpack the [tagged source](https://github.com/danis-gpt/bb-plugin-direct-connect/archive/refs/tags/v1.0.2.zip) and work from its root. Skip `scripts/setup.mjs` for a Git or catalog install.
 
 ### Alternative installation from the release ZIP
 
-Download the attached ZIP and its checksum from [Releases](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.1). Keep this installation directory in place. The setup script checks the CLI and server versions, installs the local plugin, checks its availability and selects it for new machines. It refuses to replace an existing installation. Save the previous route setting it prints.
+Download the attached ZIP and its checksum from [Releases](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.2). Keep this installation directory in place. The setup script checks the CLI and server versions, installs the local plugin, checks its availability and selects it for new machines. It refuses to replace an existing installation. Save the previous route setting it prints.
 
 ```bash
-sha256sum -c bb-direct-connect-1.0.1.zip.sha256
-unzip bb-direct-connect-1.0.1.zip
-cd bb-direct-connect-1.0.1
+sha256sum -c bb-direct-connect-1.0.2.zip.sha256
+unzip bb-direct-connect-1.0.2.zip
+cd bb-direct-connect-1.0.2
 export BB_SERVER_URL=http://127.0.0.1:38886
 export BB_BIN="$(command -v bb)"
 npm test
@@ -105,4 +105,4 @@ BB_TEST_VERSION=0.52.0 npm run test:bb
 python3 scripts/release.py
 ```
 
-For a public Git install test add `BB_TEST_GIT_REF=v1.0.1` or the full commit SHA. Without it the suite uses the local installer. [MIT license](LICENSE)
+For a public Git install test add `BB_TEST_GIT_REF=v1.0.2` or the full commit SHA. Without it the suite uses the local installer. [MIT license](LICENSE)
