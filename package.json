@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-direct-connect",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Enroll BB execution machines through a dedicated self-hosted HTTPS and WebSocket gateway.",
@@ -11,18 +11,39 @@
   },
   "bb": {
     "name": "Direct Connect",
-    "description": "Connect execution machines to your own HTTPS address using a revocable per-machine credential.",
+    "description": "Enroll BB machines behind NAT through your own HTTPS and WebSocket gateway while keeping browser access separate.",
     "branding": {
       "icon": "ComputerCloud"
     },
     "server": "./src/server.js"
   },
   "keywords": [
-    "bb-plugin"
+    "bb-plugin",
+    "self-hosted",
+    "remote-machines",
+    "websocket",
+    "nginx",
+    "machine-enrollment"
   ],
   "scripts": {
     "build": "bb plugin build .",
     "test": "node --test test/*.test.js",
     "test:bb": "bash scripts/test-bb.sh"
+  },
+  "author": "danis-gpt",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/danis-gpt/bb-plugin-direct-connect.git"
+  },
+  "homepage": "https://github.com/danis-gpt/bb-plugin-direct-connect#readme",
+  "bugs": {
+    "url": "https://github.com/danis-gpt/bb-plugin-direct-connect/issues"
+  },
+  "bbMarketplace": {
+    "category": "cloud-and-remote",
+    "secondaryCategories": [
+      "security"
+    ]
   }
 }

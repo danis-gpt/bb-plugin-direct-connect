@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 FILES = """
-README.md PLAN.md VERIFICATION.md package.json .gitignore
+README.md README.ru.md LICENSE PLUGIN_OVERVIEW.md PLAN.md VERIFICATION.md package.json .gitignore
 src/gateway.js src/grants.js src/policy.js src/server.js
 scripts/setup.mjs scripts/check-public.mjs scripts/test-bb.sh scripts/release.py
 deploy/nginx.conf

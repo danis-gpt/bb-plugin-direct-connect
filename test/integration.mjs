@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { spawn, execFile, execFileSync } from "node:child_process";
-import { readFileSync, cpSync, mkdirSync } from "node:fs";
+import { readFileSync, cpSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
 import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
@@ -28,7 +28,7 @@ const safe = (data) =>
   String(data)
     .replace(/(?:bbd[eh]_|dc1\.|bbcm_)[\w.-]+/g, "[redacted]")
     .slice(-650);
-const bb = async (...args) => (await run("bb", args, { env: cli, timeout: 60000 })).stdout;
+const bb = async (...args) => (await run("bb", args, { env: cli, timeout: 120000 })).stdout;
 let tail = "",
   stage = "start";
 const record = (label) => {
@@ -36,52 +36,92 @@ const record = (label) => {
   console.log("CHECK", label);
 };
 const traffic = [];
+const nginx = existsSync("/plugin/nginx");
+const gitRef = process.env.BB_TEST_GIT_REF;
+
+// With Nginx, keep the test observer behind TLS to count actual 101 replies.
+// Never record request headers, query strings or bodies.
+async function startNginx() {
+  const template = readFileSync("/plugin/deploy/nginx.conf", "utf8")
+    .replace("listen 443 ssl;", "listen 127.0.0.1:46522 ssl;")
+    .replace("server_name machines.example.org;", "server_name 127.0.0.1;")
+    .replace("/etc/letsencrypt/live/machines.example.org/fullchain.pem", ca)
+    .replace("/etc/letsencrypt/live/machines.example.org/privkey.pem", "/lab/key.pem")
+    .replace("http://127.0.0.1:38901", "http://127.0.0.1:46524");
+  assert.ok(template.includes("listen 127.0.0.1:46522 ssl;"));
+  assert.ok(!template.includes("listen 443"));
+  const config = [
+    "daemon off; master_process off; pid /lab/nginx.pid; error_log stderr crit;",
+    "events {}",
+    "http { access_log off;",
+    ...["client_body", "proxy", "fastcgi", "uwsgi", "scgi"].map(
+      (name) => name + "_temp_path /lab/" + name + ";",
+    ),
+    template,
+    "}",
+  ];
+  writeFileSync("/lab/nginx.conf", config.join("\n"));
+  const opts = ["-e", "stderr", "-p", "/lab/", "-c", "/lab/nginx.conf"];
+  await run("/plugin/nginx", [...opts, "-t"]);
+  const child = spawn("/plugin/nginx", opts, { stdio: "ignore" });
+  await until(async () => {
+    if (child.exitCode !== null) throw Error("Test Nginx exited");
+    const socket = net.connect(46522, "127.0.0.1");
+    try {
+      await once(socket, "connect");
+      return true;
+    } catch {
+      return false;
+    } finally {
+      socket.destroy();
+    }
+  }, "Nginx startup");
+}
+
 function edge() {
   const gateway = { hostname: "127.0.0.1", port: 46521 };
-  const edge = https.createServer(
-    { key: readFileSync("key.pem"), cert: readFileSync(ca) },
-    (req, res) => {
-      const dest = http.request(
-        {
-          ...gateway,
-          path: req.url,
-          method: req.method,
-          headers: { ...req.headers, "x-forwarded-proto": "https" },
-        },
-        (upstream) => {
-          traffic.push([req.url.split("?")[0], upstream.statusCode]);
-          res.writeHead(upstream.statusCode, upstream.headers);
-          upstream.pipe(res);
-        },
-      );
-      dest.on("error", () => res.writeHead(502).end());
-      req.pipe(dest);
-    },
-  );
+  const server = nginx
+    ? http.createServer()
+    : https.createServer({
+        key: readFileSync("key.pem"),
+        cert: readFileSync(ca),
+      });
+  const edge = server.on("request", (req, res) => {
+    const dest = http.request(
+      {
+        ...gateway,
+        path: req.url,
+        method: req.method,
+        headers: nginx ? req.headers : { ...req.headers, "x-forwarded-proto": "https" },
+      },
+      (upstream) => {
+        traffic.push([req.url.split("?")[0], upstream.statusCode]);
+        res.writeHead(upstream.statusCode, upstream.headers);
+        upstream.pipe(res);
+      },
+    );
+    dest.on("error", () => res.writeHead(502).end());
+    req.pipe(dest);
+  });
   edge.on("upgrade", (req, socket, head) => {
     const upstream = net.connect(gateway.port, gateway.hostname);
     upstream.on("error", () => socket.destroy());
     socket.on("error", () => upstream.destroy());
     socket.on("close", () => upstream.destroy());
+    if (!nginx) req.headers["x-forwarded-proto"] = "https";
     const fields = Object.entries(req.headers).map(([k, v]) => k + ": " + v);
-    upstream.write(
-      "GET " +
-        req.url +
-        " HTTP/1.1\r\n" +
-        fields.join("\r\n") +
-        "\r\nx-forwarded-proto: https\r\n\r\n",
-    );
+    upstream.write("GET " + req.url + " HTTP/1.1\r\n" + fields.join("\r\n") + "\r\n\r\n");
     upstream.once("data", (b) => traffic.push(["ws", Number(b.toString().split(" ")[1])]));
     if (head.length) upstream.write(head);
     socket.pipe(upstream).pipe(socket);
   });
-  return edge.listen(46522, "127.0.0.1");
+  return edge.listen(nginx ? 46524 : 46522, "127.0.0.1");
 }
 
 async function main() {
   const version = (await run("bb", ["--version"])).stdout.trim();
   assert.ok(["0.50.1", "0.52.0"].includes(version));
-  for (const port of [46519, 46520, 46521, 46522, 46523]) {
+  for (const port of [46519, 46520, 46521, 46522, 46523, ...(nginx ? [46524] : [])]) {
     const probe = net.createServer().listen(port, "127.0.0.1");
     await once(probe, "listening");
     await new Promise((resolve) => probe.close(resolve));
@@ -109,6 +149,10 @@ async function main() {
   );
   const edgeServer = edge();
   await once(edgeServer, "listening");
+  if (nginx) {
+    record("validate and start the Nginx TLS template on loopback");
+    await startNginx();
+  }
   mkdirSync("plugin");
   for (const name of ["package.json", "src", "scripts"])
     cpSync("/plugin/" + name, "plugin/" + name, { recursive: true });
@@ -140,12 +184,37 @@ async function main() {
     );
   }, "isolated BB");
   record("load plugin on BB " + version);
-  const installed = await run("node", ["plugin/scripts/setup.mjs", url, "46521"], {
-    env: cli,
-    timeout: 120000,
+  if (gitRef) {
+    assert.match(gitRef, /^(?:v\d+\.\d+\.\d+|[a-f0-9]{40})$/);
+    const source = "git:https://github.com/danis-gpt/bb-plugin-direct-connect.git@" + gitRef;
+    record("install " + source);
+    await bb("plugin", "install", source, "--yes", "--json");
+    const resolved = await bb("plugin", "source", "direct-connect", "--json");
+    assert.ok(resolved.includes("danis-gpt/bb-plugin-direct-connect") && resolved.includes(gitRef));
+    console.log("Source revisions", [...new Set(resolved.match(/[a-f0-9]{40}\b/g))]);
+    const settings = async () => JSON.parse(await bb("settings", "show", "--json"));
+    const provider = async () =>
+      (await settings()).serverAccess.providers.find((p) => p.id === "direct-connect");
+    assert.notEqual((await provider())?.availability?.status, "available");
+    await bb("plugin", "config", "direct-connect", "set", "port", "46521");
+    await bb("plugin", "config", "direct-connect", "set", "publicUrl", url);
+    await until(async () => (await provider())?.availability?.serverUrl === url, "plugin ready");
+    if (version === "0.50.1") {
+      await bb("settings", "general", "defaultMachineAccess", "direct-connect");
+    } else {
+      await bb("server", "access", "order", "direct-connect");
+    }
+  } else {
+    const installed = await run("node", ["plugin/scripts/setup.mjs", url, "46521"], {
+      env: cli,
+      timeout: 120000,
+    });
+    assert.ok(installed.stdout.includes("PASS"));
+  }
+  await run("node", ["plugin/scripts/check-public.mjs", url], {
+    env: base,
+    timeout: 30000,
   });
-  assert.ok(installed.stdout.includes("PASS"));
-  await run("node", ["plugin/scripts/check-public.mjs", url], { env: base, timeout: 30000 });
   const config = await (await fetch(local + "/api/v1/system/config")).json();
   assert.ok(
     JSON.stringify(config.serverAccess).includes(url),
@@ -175,7 +244,11 @@ async function main() {
           const pieces = [];
           res.on("data", (b) => pieces.push(b));
           res.on("end", () =>
-            resolve({ status: res.statusCode, body: Buffer.concat(pieces), headers: res.headers }),
+            resolve({
+              status: res.statusCode,
+              body: Buffer.concat(pieces),
+              headers: res.headers,
+            }),
           );
         })
         .on("error", reject);
@@ -241,8 +314,12 @@ async function main() {
   const pkg = await query("/install/bb-app.tgz", bundle.headers);
   assert.equal(pkg.status, 200);
   assert.equal(
-    (await query("/install/bb-app.tgz", { ...bundle.headers, "if-none-match": pkg.headers.etag }))
-      .status,
+    (
+      await query("/install/bb-app.tgz", {
+        ...bundle.headers,
+        "if-none-match": pkg.headers.etag,
+      })
+    ).status,
     304,
   );
   record("reload plugin and require another real socket and command");

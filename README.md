@@ -1,83 +1,108 @@
-# BB Direct Connect 1.0.0
+# BB Direct Connect
 
-Плагин для подключения компьютеров через **Settings → Machines → Add machine → Manual**. Подходит, когда браузер защищён клиентским сертификатом, а установщик и фоновая служба BB должны работать за NAT. Достаточно исходящих HTTPS и WSS с компьютера на порт 443. Статический IP нужен только для обычной DNS-записи на стороне сервера. Для ноутбука он не нужен.
+[Русская инструкция](README.ru.md) · [Release and ZIP](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.1) · [Verification](VERIFICATION.md)
+
+Connect an execution machine to a self-hosted BB server with **Settings → Machines → Add machine → Manual**. The machine opens outbound HTTPS and WebSocket connections to your server. A laptop behind NAT needs no static IP or inbound port. You can keep the BB browser interface behind a client certificate.
 
 ```text
-Браузер ─── mTLS ───► bb.example.org ───────────────► BB
-Windows / Linux ────► machines.example.org:443
-                   HTTPS + WSS └─► 127.0.0.1:38901 ─► BB loopback
+Browser  ── mTLS ──────► bb.example.org ─────────────────────────────► BB
+Laptop   ── HTTPS/WSS ─► machines.example.org:443 ─► 127.0.0.1:38901 ─► BB loopback
+                              reverse proxy         Direct Connect
 ```
 
-BB сам создаёт одноразовую команду, регистрирует машину, выпускает ключ хоста, запускает службу и выполняет команды. Плагин предоставляет маршрут через `experimental_serverAccess` и открывает локальный HTTP-шлюз. Собственный BB Connect, сторонний relay, правки исходников BB и импорт клиентского сертификата в Node.js для этого маршрута не требуются.
+BB generates the installer, enrolls the machine and runs the host service. This plugin supplies the machine route through the experimental server access API. It requires administrative access to DNS and a TLS reverse proxy. To dispatch individual jobs from an existing server thread, see the separate [BB Compute plugin](https://github.com/danis-gpt/bb-plugin-compute).
 
-## 1. Подготовить сервер
+## Before installation
 
-- Проверены **BB 0.50.1 и 0.52.0**, Node.js от 22.19, штатный локальный BB, выключенный эксперимент `serverRoutes`. Установщик сравнивает версии сервера и CLI. При автообновлении укажите путь к соответствующему CLI в `BB_BIN`. Для других версий сначала проверьте совместимость на отдельном сервере. API плагина экспериментальный.
-- Для каждого BB выделите отдельное доменное имя, порт в его сетевом пространстве и собственное хранилище плагина. A/AAAA-записи домена машин направьте на HTTPS-прокси сервера. Удалите ошибочную AAAA-запись, если IPv6 на прокси недоступен. Получите доверенный TLS-сертификат для домена машин.
-- На время установки оставьте новый внешний маршрут закрытым. Сохраните резервную копию БД и настроек BB. Храните их с теми же правами, что ключи доступа. Проверьте, что внешнее подключение к самому BB уже закрыто или защищено, например через mTLS.
-- Поместите ZIP и контрольную сумму в постоянный каталог пользователя BB на сервере. Выполняйте команды в том же контейнере или сетевом пространстве, где работает BB. Не ставьте плагин в домашнюю папку администратора другого экземпляра. При первой сборке BB может скачать свой инструментарий через npm.
+- Use **BB 0.50.1 or 0.52.0** on Linux, the matching CLI, Node.js 22.19+ and the `serverRoutes` experiment off. Other BB releases have not been qualified.
+- Keep the BB API on a private interface. Retain the existing controls on the browser hostname. Back up BB state and record your current route preference for rollback. Review the source before installing a plugin with BB server privileges.
+- Give each BB instance its own hostname, loopback port and plugin storage. Point the machine hostname at the server proxy. Obtain a trusted certificate. Keep that hostname closed until the gateway is configured.
+- Run the commands as the BB service owner in the same network namespace. Replace the example addresses and ports. Choose one installation method.
+
+## Install from GitHub
 
 ```bash
-sha256sum -c bb-direct-connect-1.0.0.zip.sha256
-unzip bb-direct-connect-1.0.0.zip
-cd bb-direct-connect-1.0.0
+export BB_SERVER_URL=http://127.0.0.1:38886
+bb --version
+bb plugin install git:https://github.com/danis-gpt/bb-plugin-direct-connect.git@v1.0.1
+```
+
+If you installed **Direct Connect** from BB Community, verify the source is `danis-gpt/bb-plugin-direct-connect` and skip the install command. A fresh installation leaves the gateway off. Set the port first, then the bare HTTPS origin.
+
+```bash
+bb plugin config direct-connect set port 38901
+bb plugin config direct-connect set publicUrl https://machines.example.org
+```
+
+The plugin listens only on `127.0.0.1`. To use the proxy template and validation scripts below, download and unpack the [tagged source](https://github.com/danis-gpt/bb-plugin-direct-connect/archive/refs/tags/v1.0.1.zip) and work from its root. Skip `scripts/setup.mjs` for a Git or catalog install.
+
+### Alternative installation from the release ZIP
+
+Download the attached ZIP and its checksum from [Releases](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.1). Keep this installation directory in place. The setup script checks the CLI and server versions, installs the local plugin, checks its availability and selects it for new machines. It refuses to replace an existing installation. Save the previous route setting it prints.
+
+```bash
+sha256sum -c bb-direct-connect-1.0.1.zip.sha256
+unzip bb-direct-connect-1.0.1.zip
+cd bb-direct-connect-1.0.1
 export BB_SERVER_URL=http://127.0.0.1:38886
 export BB_BIN="$(command -v bb)"
 npm test
 node scripts/setup.mjs https://machines.example.org 38901
 ```
 
-Вместо `38886` укажите фактический порт API BB. При несовпадении версий пример для BB 0.52.0 с автообновлением — `export BB_BIN="$HOME/.bb/app-versions/0.52.0/node_modules/.bin/bb"`. Из исходников сначала выполните `"$BB_BIN" plugin build .`.
+## Configure the reverse proxy
 
-Сохраните напечатанное предыдущее значение настройки маршрутов для отката. Скрипт ставит локальный плагин, проверяет его готовность и назначает Direct Connect первым для новых машин. В 0.52.0 сохраняет относительный порядок других явно заданных маршрутов. Существующие машины остаются на своих маршрутах. Скрипт останавливается при повторной установке. Каталог исходников нужен BB постоянно.
+**Send the machine hostname only to the plugin gateway. Pointing it at the BB API port can expose the server.**
 
-## 2. Подключить HTTPS и WebSocket
+Include [deploy/nginx.conf](deploy/nginx.conf) in the Nginx `http` block. Replace the hostname, certificate paths and gateway port. Use unique zone and variable names for additional instances. Validate with `nginx -t` before reloading. If the proxy is in a different container, provide a private connection to the gateway in BB's namespace.
 
-Шаблон [deploy/nginx.conf](deploy/nginx.conf) подключается в блоке `http` Nginx. Замените `machines.example.org`, пути сертификата и порт. Проверьте `nginx -t` и примените конфигурацию штатным способом. При нескольких экземплярах также задайте уникальные имена переменных и зон ограничений. [Как Nginx проксирует WebSocket](https://nginx.org/en/docs/http/websocket.html).
+For another proxy, preserve the original Host, path, query, Authorization, X-BB-Enrollment and X-BB-Direct-Machine. Set X-Forwarded-Proto from the TLS connection. Forward [WebSocket upgrades](https://nginx.org/en/docs/http/websocket.html) over HTTP/1.1. Disable caching and request logging. Apply connection and rate limits. Reject plaintext traffic and avoid redirects on the machine endpoint.
 
-При другом прокси используйте отдельный HTTPS-виртуальный хост с точным именем. Сохраняйте Host, путь и query, задавайте X-Forwarded-Proto из своей TLS-сессии и поддерживайте Upgrade до WebSocket по HTTP/1.1. Сохраняйте Authorization, X-BB-Enrollment и X-BB-Direct-Machine. Отключите кэширование, запись заголовков, query и тела, установите ограничения частоты и числа подключений. Запретите незашифрованный доступ. Не перенаправляйте запросы на другой домен.
-
-Единственный upstream этого домена — шлюз плагина. **Никогда не направляйте его на порт API BB.** Если прокси находится в другом контейнере, обеспечьте приватный переход к loopback плагина, например через прокси в том же сетевом пространстве и закрытый Unix-сокет. Сохраните mTLS и ограничения существующего домена браузера.
-
-С машины с доступом к публичному DNS выполните проверку. В ней нет настоящих учётных данных.
+Open the TLS endpoint and run this check from a machine that uses public DNS for your hostname.
 
 ```bash
 node scripts/check-public.mjs https://machines.example.org
 ```
 
-Ожидаются валидный TLS, `404` для интерфейса и API, `403` для запросов установщика, пакета и WebSocket без разрешения. Проверка завершается строкой `PASS`. После этого подключите реальную машину.
+Expect a valid TLS connection, 404 for the browser UI and general API, and 403 for installer, update and WebSocket requests without valid credentials. Stop and check the proxy if the test fails. It performs no enrollment.
 
-## 3. Подключить Windows или Linux
+## Select the route and enroll a machine
 
-1. Откройте **браузерный** адрес BB и создайте новую машину через **Add machine → Manual**. Выберите команду для своей ОС. Проверьте домен в команде. Должен быть указан домен машин. Если там старый домен, проверьте приоритет Direct Connect и создайте новую команду. Подмена URL в старой команде не переносит разрешение.
-2. На Windows откройте PowerShell под пользователем, от которого будет работать служба. Проверьте `node.exe --version`. Нужен Node.js 22.19 или новее. Для проверки сети можно выполнить `Test-NetConnection machines.example.org -Port 443`. На Linux проверьте `node --version` и наличие curl. Выполните сгенерированную BB команду на целевом компьютере. Команда даёт доступ к машине. Не помещайте её в переписку, тикеты и общие журналы.
-3. Дождитесь статуса Online. В терминале BB явно выберите подключённую машину и выполните `hostname`. Сравните имя с локальным. Для проверки переподключения смените сеть на ноутбуке и повторите команду после восстановления статуса.
-4. Для второго компьютера создайте отдельную машину. Для отзыва удалите конкретную машину в BB при активном плагине. Если нужен демонтаж службы с самого компьютера, используйте штатный механизм установленной версии BB.
+For a Git or catalog install, choose the command for your BB version. Skip this step if the ZIP installer already selected the route.
 
-Если команда уже применялась, истекла или попала в переписку, отмените старую регистрацию и выпустите новую. При `403` проверьте срок команды и передачу заголовков. При `421` проверьте Host. При `502` проверьте адрес прокси, локальный порт и состояние плагина. Если скачивание работает, а статус остаётся Offline, проверьте WSS, тайм-ауты и исходящий порт 443. Не отключайте проверку TLS.
-
-## Границы доступа
-
-- Запрос установщика требует X-BB-Enrollment. BB подтверждает одноразовую регистрацию. Шлюз проверяет домен, срок, идентификатор хоста и разрешение внутри возвращённого скрипта. До обмена кода BB может повторно выдать скрипт. Успешный обмен закрывает этот способ входа.
-- Ключ маршрута индивидуален для хоста. Для сессий одновременно требуются ключ маршрута и соответствующий ключ BB. Для обновлений и `/health` достаточно действующего ключа маршрута. Плагин сохраняет в собственной SQLite секрет экземпляра и хеши ключей BB. Не переносите состояние между пользователями. Код, резервные копии состояния и ключи требуют разных уровней доступа.
-- Разрешены только маршруты установщика, обновления и службы машины. Внешний доступ к UI, общему `/api/v1/*`, браузерному `/ws`, выпуску ключей и переносу сервера закрыт. Плагин предназначен для вычислительных машин. Мобильный клиент, вход браузера и удалённое управление BB через API с этого домена не поддерживаются.
-- Работающий сервер BB, его администратор, установленные плагины и TLS-прокси входят в доверенную зону. Участник с правом запускать задачи на машине получает доступ в пределах пользователя службы. Для изоляции используйте отдельные учётные записи ОС. Удаление разрешения обрывает транспорт, но уже запущенные на компьютере процессы могут продолжать работу.
-
-## Обновление и откат
-
-Перед обновлением сохраните предыдущий каталог, БД BB и хранилище плагина. Проверьте новую версию в отдельном окружении. Для локального плагина обновите файлы в том же каталоге и выполните `"$BB_BIN" plugin reload direct-connect`. Проверьте публичный маршрут и команду на машине. Для возврата версии восстановите предыдущие файлы и повторите reload. Смена домена требует повторного подключения машин.
-
-Для отключения сначала закройте внешний маршрут машин. Восстановите сохранённую настройку и отключите плагин. Примеры ниже рассчитаны на исходные значения по умолчанию. Используйте **одну** команду настройки для своей версии.
+**BB 0.52.0** — if you have a custom order, append the remaining route IDs in their previous order after `direct-connect`.
 
 ```bash
-# BB 0.52.0 при исходном пустом порядке
-"$BB_BIN" settings general serverAccessOrder '[]'
-# BB 0.50.1 при исходном автоматическом выборе
-"$BB_BIN" settings general defaultMachineAccess null
-# Обе версии
-"$BB_BIN" plugin disable direct-connect
+bb server access order direct-connect
 ```
 
-Проверьте, что шлюз больше не слушает порт, а исходный BB доступен через браузер. Отключение сохраняет настройки и разрешения. Перед окончательным удалением отзовите машины и сохраните нужные данные. Команда `plugin remove` удаляет состояние плагина. Не восстанавливайте старую копию рабочей БД поверх новых пользовательских изменений ради отката маршрута.
+**BB 0.50.1**
 
-[План](PLAN.md) · [Проверки и сборка](VERIFICATION.md)
+```bash
+bb settings general defaultMachineAccess direct-connect
+```
+
+1. Open the protected BB browser interface and choose **Add machine → Manual**. Confirm the new command points to your machine hostname. Generate a fresh command if the route is wrong. Editing an old URL cannot move its grant.
+2. Run the generated command privately on the intended computer under the account that should run the BB service. Use PowerShell on Windows or a shell with curl on Linux. Never paste a real enrollment command into chat, issues or logs.
+3. Wait for **Online**. Select the new machine in a BB terminal and run `hostname`. Compare with the local name. Change networks and verify the machine reconnects.
+4. Use a separate enrollment for each computer. To revoke a machine, remove it in BB while this plugin is active. Revoking transport access may leave processes running on the computer.
+
+## Access and recovery
+
+The plugin handles enrollment codes and verifies the BB bootstrap response. Each machine receives its own gateway credential. Sessions require the matching BB host credential too. The route credential alone allows update downloads and health checks. Plugin storage includes a secret and credential digests. Protect the database, backups, proxy and BB administrator account. A user with permission to execute commands has the privileges of the machine service account.
+
+Use a fresh enrollment if a command expired, was already redeemed or became public. On 403 check expiry and header forwarding. On 421 check Host. On 502 check the loopback target and listener. If installation succeeds but the machine stays offline, check WebSocket forwarding and timeouts. Keep certificate verification enabled.
+
+To roll back, close the machine endpoint, restore your exact previous route preference and run `bb plugin disable direct-connect`. For previously automatic settings only, the restore commands are `bb settings general serverAccessOrder '[]'` on 0.52.0 or `bb settings general defaultMachineAccess null` on 0.50.1. Check that the browser still works and the gateway port is closed. Disabling preserves plugin storage. Removing the plugin deletes it.
+
+## Development
+
+Run `npm test` for local checks and `npm run build` with the matching BB CLI. Integration tests start temporary BB instances on Linux with bubblewrap and use test credentials. They need system Node.js in `/usr/bin`, OpenSSL, curl, tar, npm access and free loopback ports 46519–46524. Run the versions sequentially. An optional `BB_TEST_NGINX` points to an Nginx executable for testing the included proxy template.
+
+```bash
+BB_TEST_VERSION=0.50.1 npm run test:bb
+BB_TEST_VERSION=0.52.0 npm run test:bb
+python3 scripts/release.py
+```
+
+For a public Git install test add `BB_TEST_GIT_REF=v1.0.1` or the full commit SHA. Without it the suite uses the local installer. [MIT license](LICENSE)

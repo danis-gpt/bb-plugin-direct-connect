@@ -19,7 +19,11 @@ else
 fi
 test -x "$prefix/node_modules/.bin/bb"
 mkdir "$runtime/run" "$runtime/plugin"
-cp -R package.json src scripts test "$runtime/plugin/"
+cp -R package.json src scripts test deploy "$runtime/plugin/"
+if test -n "${BB_TEST_NGINX:-}"; then
+  test -x "$BB_TEST_NGINX"
+  cp -- "$BB_TEST_NGINX" "$runtime/plugin/nginx"
+fi
 exec_test() {
   bwrap --die-with-parent --unshare-pid --unshare-ipc --ro-bind /usr /usr \
     --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
@@ -28,7 +32,7 @@ exec_test() {
     --ro-bind "$prefix" /opt/bb --ro-bind "$runtime/plugin" /plugin \
     --bind "$runtime/run" /lab --chdir /lab \
     /usr/bin/env -i PATH=/opt/bb/node_modules/.bin:/usr/bin:/bin \
-    BB_TELEMETRY=false SHELL=/bin/bash LANG=C.UTF-8 npm_config_fund=false npm_config_audit=false npm_config_fetch_retries=1 \
+    BB_TEST_GIT_REF="${BB_TEST_GIT_REF:-}" BB_TELEMETRY=false SHELL=/bin/bash LANG=C.UTF-8 npm_config_fund=false npm_config_audit=false npm_config_fetch_retries=1 \
     node /plugin/test/integration.mjs
 }
 exec_test
