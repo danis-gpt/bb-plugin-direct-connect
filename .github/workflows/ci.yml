@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  release:
+    types: [published]
+  schedule:
+    - cron: "43 5 * * *"
 permissions:
   contents: read
 
@@ -23,8 +28,31 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/old" --ignore-scripts --no-audit --no-fund bb-app@0.50.1
           BB_BIN="$RUNNER_TEMP/old/node_modules/.bin/bb" python3 scripts/release.py
           (cd artifacts && sha256sum -c *.zip.sha256)
+          python3 .github/security/guard.py built
+          bash .github/security/scan.sh archive
       - name: Build and check the marketplace listing with BB 0.52.0
         run: |
           npm install --prefix "$RUNNER_TEMP/current" --ignore-scripts --no-audit --no-fund bb-app@0.52.0
           "$RUNNER_TEMP/current/node_modules/.bin/bb" plugin build .
           "$RUNNER_TEMP/current/node_modules/.bin/bb" plugin publish --source github --check --offline .
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Check Git history for secrets
+        run: bash .github/security/scan.sh history
+      - name: Verify signed tags and public release assets
+        run: python3 .github/security/guard.py published
+      - name: Require a reviewed lockfile and audit for any new dependencies
+        run: |
+          node -e 'const p = require("./package.json"); for (const k of ["dependencies","devDependencies","optionalDependencies","peerDependencies","bundledDependencies","bundleDependencies"]) if (Object.keys(p[k] || {}).length) throw Error("Add an audited lockfile and update CI before adding dependencies")'
+      - name: Check BB versions for changes to upstream advisories
+        run: python3 .github/security/guard.py runtime

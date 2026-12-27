@@ -1,6 +1,6 @@
-# BB Direct Connect 1.0.1
+# BB Direct Connect 1.0.2
 
-[English](README.md) · [Выпуск](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.1) · [Лицензия MIT](LICENSE)
+[Безопасность и проверка подписи](https://github.com/danis-gpt/bb-plugin-direct-connect/blob/v1.0.2/SECURITY.md) · [English](README.md) · [Выпуск](https://github.com/danis-gpt/bb-plugin-direct-connect/releases/tag/v1.0.2) · [Лицензия MIT](LICENSE)
 
 Плагин для подключения компьютеров через **Settings → Machines → Add machine → Manual**. Подходит, когда браузер защищён клиентским сертификатом, а установщик и фоновая служба BB должны работать за NAT. Достаточно исходящих HTTPS и WSS с компьютера на порт 443. Статический IP нужен только для обычной DNS-записи на стороне сервера. Для ноутбука он не нужен.
 
@@ -27,7 +27,7 @@ BB сам создаёт одноразовую команду, регистри
 export BB_SERVER_URL=http://127.0.0.1:38886
 export BB_BIN="$(command -v bb)"
 "$BB_BIN" --version
-"$BB_BIN" plugin install git:https://github.com/danis-gpt/bb-plugin-direct-connect.git@v1.0.1
+"$BB_BIN" plugin install git:https://github.com/danis-gpt/bb-plugin-direct-connect.git@v1.0.2
 ```
 
 Если уже выбрали Direct Connect в каталоге BB Community и проверили источник `danis-gpt/bb-plugin-direct-connect`, пропустите команду `plugin install`. По умолчанию шлюз выключен. Замените имя домена и порт в примере. Укажите отдельный локальный порт и адрес без пути.
@@ -47,16 +47,16 @@ export BB_BIN="$(command -v bb)"
 "$BB_BIN" settings general defaultMachineAccess direct-connect
 ```
 
-Если адрес в настройках пустой, порт занят или шлюз не готов, прекратите настройку до устранения причины. Для файлов `deploy/` и `scripts/` откройте [исходники тега](https://github.com/danis-gpt/bb-plugin-direct-connect/tree/v1.0.1) или скачайте ZIP из выпуска. При установке через Git или каталог повторно запускать `setup.mjs` не нужно.
+Если адрес в настройках пустой, порт занят или шлюз не готов, прекратите настройку до устранения причины. Для файлов `deploy/` и `scripts/` откройте [исходники тега](https://github.com/danis-gpt/bb-plugin-direct-connect/tree/v1.0.2) или скачайте ZIP из выпуска. При установке через Git или каталог повторно запускать `setup.mjs` не нужно.
 
 ### Вариант Б. Локальная установка из ZIP
 
-Поместите `bb-direct-connect-1.0.1.zip` и файл `.zip.sha256` из выпуска в постоянный каталог пользователя BB на сервере. Архив с названием Source code требует предварительной сборки.
+Поместите `bb-direct-connect-1.0.2.zip` и файл `.zip.sha256` из выпуска в постоянный каталог пользователя BB на сервере. Архив с названием Source code требует предварительной сборки.
 
 ```bash
-sha256sum -c bb-direct-connect-1.0.1.zip.sha256
-unzip bb-direct-connect-1.0.1.zip
-cd bb-direct-connect-1.0.1
+sha256sum -c bb-direct-connect-1.0.2.zip.sha256
+unzip bb-direct-connect-1.0.2.zip
+cd bb-direct-connect-1.0.2
 export BB_SERVER_URL=http://127.0.0.1:38886
 export BB_BIN="$(command -v bb)"
 npm test
